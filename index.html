@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>ماسح الباركود</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#f2f5f9;color:#1c2733}
+header{background:#1F4E78;color:#fff;padding:10px 14px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
+main{padding:10px;max-width:460px;margin:0 auto}
+#reader{width:100%;border-radius:12px;overflow:hidden;background:#000;min-height:180px}
+#banner{border-radius:12px;padding:14px;margin:10px 0;text-align:center;font-size:20px;font-weight:bold;background:#eef2f7;color:#6b7785}
+#banner small{display:block;font-size:13px;font-weight:normal;margin-top:4px}
+#banner.ok{background:#e6f4ea;color:#1e8e3e}#banner.dup{background:#fff4e0;color:#b26a00}#banner.bad{background:#fce8e6;color:#d93025}
+#info{font-size:13px;color:#6b7785;text-align:center}
+button{font-family:inherit;font-size:16px;border:0;border-radius:10px;padding:10px 14px;background:#1F4E78;color:#fff;width:100%;margin-top:6px}
+button.sec{background:#e8eef5;color:#1F4E78}
+</style>
+</head>
+<body>
+<header><span>📷 ماسح الباركود</span><span id="st">...</span></header>
+<main>
+<div id="reader"></div>
+<div id="banner">بيفتح الكاميرا...</div>
+<div id="info">الصورة بتتقرا في الذاكرة بس ومش بتتحفظ ولا بتتبعت لأي مكان. بنبعت نص الكود بس للوحة.</div>
+<button id="stop" class="sec" type="button">إيقاف / تشغيل الكاميرا</button>
+</main>
+<script src="html5-qrcode.min.js"></script>
+<script>
+(function () {
+  var q = null, running = false, last = '', lastAt = 0, AC = null;
+  var $ = function (i) { return document.getElementById(i); };
+  function beep(f, d) {
+    try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); var o = AC.createOscillator(), g = AC.createGain();
+      o.frequency.value = f; g.gain.value = 0.1; o.connect(g); g.connect(AC.destination); o.start(); setTimeout(function () { o.stop(); }, d); } catch (e) {}
+  }
+  function show(cls, text, sub) {
+    var b = $('banner'); b.className = cls || ''; b.textContent = text || '';
+    if (sub) { var s = document.createElement('small'); s.textContent = sub; b.appendChild(s); }
+  }
+  function link() { return window.opener && !window.opener.closed; }
+  function send(m) { try { if (link()) window.opener.postMessage(m, '*'); } catch (e) {} }
+  function onCode(t) {
+    var now = Date.now();
+    if (!link()) { show('bad', 'لوحة المتابعة اتقفلت', 'افتح الكاميرا من اللوحة تاني'); return; }
+    if (t === last && now - lastAt < 4000) return;
+    last = t; lastAt = now;
+    if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) {} }
+    send({ type: 'scan', code: t });
+    show('', '⏳ ' + t);
+  }
+  window.addEventListener('message', function (e) {
+    if (!window.opener || e.source !== window.opener) return;
+    var d = e.data; if (!d || d.type !== 'result') return;
+    if (d.cls === 'ok') beep(880, 90); else if (d.cls === 'dup') beep(440, 250); else if (d.cls === 'bad') beep(220, 400);
+    show(d.cls === 'idle' ? '' : d.cls, d.text, d.sub);
+  });
+  function start() {
+    if (running) return;
+    show('', 'بيفتح الكاميرا...');
+    q = new Html5Qrcode('reader', { formatsToSupport: [Html5QrcodeSupportedFormats.CODE_39], useBarCodeDetectorIfSupported: true, verbose: false });
+    q.start({ facingMode: 'environment' }, { fps: 10, qrbox: function (w, h) { return { width: Math.floor(w * 0.85), height: Math.floor(Math.min(h, w) * 0.45) }; } },
+      onCode, function () {}).then(function () {
+      running = true; $('st').textContent = '● شغالة'; show('', 'جاهز للمسح');
+      send({ type: 'hello' });
+    }).catch(function (e) {
+      running = false; $('st').textContent = '';
+      var m = String((e && (e.message || e)) || '');
+      show('bad', /denied|permission|NotAllowed/i.test(m) ? 'الكاميرا مقفولة. اسمح للموقع بالكاميرا وجرب تاني.' : /NotFound|Requested device/i.test(m) ? 'مفيش كاميرا على الجهاز.' : 'الكاميرا ما اشتغلتش: ' + m.slice(0, 80));
+    });
+  }
+  function stop() {
+    if (!q || !running) return Promise.resolve();
+    running = false; $('st').textContent = '';
+    return q.stop().then(function () { try { q.clear(); } catch (e) {} }).catch(function () {});
+  }
+  $('stop').onclick = function () { running ? stop().then(function () { show('', 'الكاميرا واقفة'); }) : start(); };
+  window.addEventListener('pagehide', function () { stop(); });
+  start();
+})();
+</script>
+</body>
+</html>
